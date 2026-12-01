@@ -9,8 +9,9 @@ import { execFileSync } from 'node:child_process';
 import { launch, captureUrl, captureImage, captureVideo, vpName, parseAction } from './lib/capture.mjs';
 import { openLab } from './lib/pixels.mjs';
 import { prepare, match, scoreLayout, scoreStyle, under, weight } from './lib/match.mjs';
-import { pairSegments, segScore, onsetSettle, describeEase, CH_NAME } from './lib/motion.mjs';
-import { blueprintMd, outline, reportMd, issueText } from './lib/report.mjs';
+import { pairSegments, segScore, onsetSettle, describeEase, CH_NAME, TURNS } from './lib/motion.mjs';
+import { blueprintMd, outline, reportMd, issueText, label } from './lib/report.mjs';
+import { reportHtml, plotOf } from './lib/html.mjs';
 
 const HELP = `replica — rebuild UI from a reference and prove it with a score
 
@@ -191,13 +192,14 @@ async function compare(refDir, cloneSrc, f) {
         const up = above(ph);
         return [...ph.box, cb.nodes.filter((n) => !n.ph && paints(n) && !up.has(n.id) && !above(n).has(ph.id)).map((n) => n.box)];
       });
-      const px = await lab.compare('ref', 'clone', { title: name, skip });
+      const px = await lab.compare('ref', 'clone', { title: name, skip, overlay: true });
       const sheets = [];
       for (const [i, b64] of px.sheets.entries()) sheets.push(rel(await lab.write(join(out, 'sheets', px.sheets.length > 1 ? `${name}-${i + 1}.png` : `${name}.png`), b64)));
       const zooms = [];
       for (const [i, b64] of px.zooms.entries()) zooms.push(rel(await lab.write(join(out, 'sheets', `${name}-hot${i + 1}.png`), b64)));
+      const diff = rel(await lab.write(join(out, 'sheets', `${name}-diff.png`), px.overlay));
       await lab.drop('ref', 'clone');
-      const view = { name, ratio: px.ratio, refSize: px.refSize, cloneSize: px.cloneSize, sheets, zooms, hotspots: px.hotspots, placeholders: skip.map((b) => b.slice(0, 4)) };
+      const view = { name, ratio: px.ratio, size: px.size, refSize: px.refSize, cloneSize: px.cloneSize, sheets, zooms, diff, hotspots: px.hotspots, placeholders: skip.map((b) => b.slice(0, 4)) };
 
       let nodes = [];
       if (meta.kind === 'url') {
@@ -273,7 +275,8 @@ async function compare(refDir, cloneSrc, f) {
     const overall = mean(scored.map(([, a]) => a.score));
     const pass = scored.every(([, a]) => a.score >= a.gate);
     const history = join(parent, 'history.jsonl');
-    const prev = existsSync(history) ? (await readFile(history, 'utf8')).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)).at(-1) : null;
+    const past = existsSync(history) ? (await readFile(history, 'utf8')).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+    const prev = past.at(-1) ?? null;
     const result = { round: f.out ? 'custom' : round, level, pass, overall, axes, views, issues, prev, motion };
 
     await writeFile(join(out, 'report.md'), reportMd(result));
@@ -281,11 +284,13 @@ async function compare(refDir, cloneSrc, f) {
     const summary = { round: result.round, level, pass, overall: +overall.toFixed(2), axes: Object.fromEntries(Object.entries(axes).map(([k, a]) => [k, +a.score.toFixed(2)])), clone: o.url, at: new Date().toISOString() };
     await writeFile(join(out, 'score.json'), JSON.stringify(summary, null, 2));
     if (!f.out) await appendFile(history, JSON.stringify(summary) + '\n');
+    await writeFile(join(out, 'report.html'), reportHtml(pageData(result, summary, f.out ? [] : past, refDir, out)));
 
     console.log(`Replica round ${result.round} · ${level} · score ${overall.toFixed(1)} — ${pass ? 'PASS' : 'NOT YET'}`);
     for (const [k, a] of Object.entries(axes)) console.log(`  ${k.padEnd(7)} ${a.score.toFixed(1).padStart(5)}  ${a.gate == null ? 'info' : a.score >= a.gate ? `>= ${a.gate} ok` : `>= ${a.gate} FAIL`}`);
     for (const i of issues.slice(0, 5)) console.log(`  · ${issueText(i).replace(/\*\*/g, '')}`);
     console.log(`  report ${join(relative(process.cwd(), out), 'report.md')}`);
+    console.log(`  view   ${join(relative(process.cwd(), out), 'report.html')}`);
     process.exitCode = pass ? 0 : 1;
   } finally {
     await browser.close();
@@ -355,9 +360,14 @@ async function compareMotion(lab, meta, refDir, out, cloneMotion, tol, structura
     score = timingScore == null ? frameScore : (timingScore * 100 + frameScore) / 2;
     issues.forEach((i) => (i.gain = (100 - score) / Math.max(1, issues.length)));
   }
+  const page = (p) => relative(out, p).replaceAll('\\', '/');
   return {
     score,
     issues: issues.map((i) => ({ ...i, vp: undefined })),
+    fps: refMotion.fps,
+    times,
+    ratios,
+    frames: Array.from({ length: n }, (_, k) => [page(join(refDir, 'motion', 'frames', `${pad(k)}.png`)), page(join(out, 'clone', 'motion', 'frames', `${pad(k)}.png`))]),
     strip: relative(out, stripPath),
     worst: worst && relative(out, worst),
     worstAt: times[worstK],
@@ -375,6 +385,7 @@ function scoreTracks(refTracks, cloneTracks, tol, structural, issues) {
   const near = (u, v) => !u === !v && (!u || (Math.abs(u.start - v.start) <= 34 && Math.abs(u.dur - v.dur) <= 34));
   const holds = (p, c, strict) => p !== c && (strict ? p.box[2] * p.box[3] > c.box[2] * c.box[3] : true) && c.box[0] >= p.box[0] - 1 && c.box[1] >= p.box[1] - 1 && c.box[0] + c.box[2] <= p.box[0] + p.box[2] + 1 && c.box[1] + c.box[3] <= p.box[1] + p.box[3] + 1;
   const pairedA = m.pairs.map(([a]) => a), pairedB = m.pairs.map(([, b]) => b);
+  const unit = (ch) => (TURNS.has(ch) ? '°' : '');
   // A child moving with its moving parent is the parent's motion seen twice, not a separate miss;
   // only what it does on its own (a spin, a pop) is missing.
   const own = (list) => (n) => ({ ...n, segs: n.segs.filter((g) => !list.some((p) => holds(p, n) && p.segs.some((q) => q.ch === g.ch && near(q, g)))) });
@@ -385,16 +396,16 @@ function scoreTracks(refTracks, cloneTracks, tol, structural, issues) {
   const rows = m.pairs.map(([a, b]) => {
     const sp = pairSegments(a.segs, b.segs);
     const segs = sp.pairs.map(([x, y]) => {
-      const r = segScore(x, y, tol.ms);
+      const r = segScore(x, y, tol.ms), u = unit(x.ch);
       const p = [];
       if (r.parts.start < 1) p.push(`starts ${y.start}ms (ref ${x.start}ms)`);
       if (r.parts.duration < 1) p.push(`lasts ${y.dur}ms (ref ${x.dur}ms)`);
-      if (r.parts.distance < 1) p.push(x.open ? `speed ${y.velocity}/s (ref ${x.velocity}/s)` : `goes ${y.from} → ${y.to} (ref ${x.from} → ${x.to})`);
+      if (r.parts.distance < 1) p.push(x.open ? `speed ${y.velocity}/s (ref ${x.velocity}/s)` : `goes ${y.from}${u} → ${y.to}${u} (ref ${x.from}${u} → ${x.to}${u})`);
       if (r.parts.curve < 1) p.push(`curve: ref ${describeEase(x)}, yours ${describeEase(y)}`);
       return { ch: x.ch, x, y, w: 1, score: r.score, text: p.join(', ') };
     });
-    for (const x of sp.missing) segs.push({ ch: x.ch, x, w: 1, score: 0, text: `reference goes ${x.from} → ${x.to} from ${x.start}ms over ${x.dur}ms (${describeEase(x)}); yours doesn't` });
-    for (const y of sp.extra) segs.push({ ch: y.ch, y, w: 0.5, score: 0, text: `yours goes ${y.from} → ${y.to} at ${y.start}ms; the reference doesn't` });
+    for (const x of sp.missing) segs.push({ ch: x.ch, x, w: 1, score: 0, text: `reference goes ${x.from}${unit(x.ch)} → ${x.to}${unit(x.ch)} from ${x.start}ms over ${x.dur}ms (${describeEase(x)}); yours doesn't` });
+    for (const y of sp.extra) segs.push({ ch: y.ch, y, w: 0.5, score: 0, text: `yours goes ${y.from}${unit(y.ch)} → ${y.to}${unit(y.ch)} at ${y.start}ms; the reference doesn't` });
     return { a, b, w: weigh(a), segs, followers: new Set() };
   });
   // A child's segment that follows a moving parent's on both sides (same channel, same timing) is the
@@ -421,11 +432,34 @@ function scoreTracks(refTracks, cloneTracks, tol, structural, issues) {
     if (!byText.size) continue;
     const lost = r.segs.reduce((sum, g) => sum + g.w - g.score, 0);
     const problems = [...byText].map(([text, chs]) => `${chs.join(', ')}: ${text}`);
-    issues.push({ axis: 'motion', type: 'motion', gain: (100 * r.w * lost) / all, node: r.a, problems, follow: r.followers.size });
+    issues.push({ axis: 'motion', type: 'motion', gain: (100 * r.w * lost) / all, node: r.a, clone: r.b, problems, follow: r.followers.size });
   }
   for (const n of missing) issues.push({ axis: 'motion', type: 'motion-missing', gain: (100 * weigh(n) * n.segs.length) / all, node: n });
   for (const n of extra) issues.push({ axis: 'motion', type: 'motion-extra', gain: (50 * weigh(n) * n.segs.length) / all, node: n });
   return { score: (100 * got) / all };
+}
+
+// What report.html needs: paths relative to the round, the boxes behind each finding, and for motion
+// findings the measured curves of both sides.
+function pageData(r, summary, past, refDir, out) {
+  const page = (p) => relative(out, p).replaceAll('\\', '/');
+  const plots = [];
+  const issues = r.issues.slice(0, 60).map((i) => {
+    const channels = r.motion && plotOf(i, r.motion.times);
+    if (channels) plots.push({ name: label(i.node), channels });
+    return { axis: i.axis === 'missing' || i.axis === 'extra' ? 'layout' : i.axis, gain: i.gain, text: issueText(i), vp: i.vp, vps: i.vps, box: i.box || i.node?.box, yours: i.clone?.box, plot: channels ? plots.length - 1 : null };
+  });
+  return {
+    round: r.round,
+    level: r.level,
+    pass: r.pass,
+    overall: r.overall,
+    axes: r.axes,
+    history: [...past, summary].map(({ round, overall, pass }) => ({ round, overall, pass })),
+    views: r.views.map((v) => ({ name: v.name, ref: page(join(refDir, v.name, 'shot.png')), yours: `clone/${v.name}/shot.png`, diff: v.diff.replaceAll('\\', '/'), size: v.size, refSize: v.refSize, cloneSize: v.cloneSize, hotspots: v.hotspots.map((h) => h.box) })),
+    issues,
+    motion: r.motion && { fps: r.motion.fps, times: r.motion.times, ratios: r.motion.ratios, ref: r.motion.frames.map(([a]) => a), yours: r.motion.frames.map(([, b]) => b), plots },
+  };
 }
 
 async function doctor() {

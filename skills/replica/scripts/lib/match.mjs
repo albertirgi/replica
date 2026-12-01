@@ -193,11 +193,11 @@ export function scoreLayout({ pairs, missing, extra }, tol) {
 
 // ── style ─────────────────────────────────────────────────────────────────────────────────────
 
-const PROPS = { ff: 2, fs: 2, fw: 1.5, lh: 1.5, ls: 1, c: 1.5, tt: 1, fst: 1, td: 1, bg: 1.5, bgi: 1, r: 1, bw: 1, bc: 1, sh: 1, o: 1, fl: 1, bf: 1 };
+const PROPS = { ff: 2, fs: 2, fw: 1.5, lh: 1.5, ls: 1, c: 1.5, tt: 1, fst: 1, td: 1, bg: 1.5, bgi: 1, r: 1, bw: 1, bc: 1, sh: 1, o: 1, fl: 1, bf: 1, pe: 1 };
 export const PROP_NAME = {
   ff: 'font-family', fs: 'font-size', fw: 'font-weight', lh: 'line-height', ls: 'letter-spacing', c: 'color', tt: 'text-transform',
   fst: 'font-style', td: 'text-decoration', bg: 'background-color', bgi: 'background-image', r: 'border-radius', bw: 'border-width',
-  bc: 'border-color', sh: 'box-shadow', o: 'opacity', fl: 'filter', bf: 'backdrop-filter',
+  bc: 'border-color', sh: 'box-shadow', o: 'opacity', fl: 'filter', bf: 'backdrop-filter', pe: 'perspective',
 };
 const DEFAULTS = { ls: 0, o: 1, tt: 'none', fst: 'normal', td: 'none' };
 

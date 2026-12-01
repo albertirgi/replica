@@ -4,7 +4,7 @@
 
 Replica is an [Agent Skill](https://agentskills.io) for Claude Code and other coding agents. You point your agent at a live site, a local page, a screenshot or a screen recording. The agent rebuilds that UI in your own codebase, then Replica measures the rebuild against the reference and scores it on four axes: layout, style, pixels and motion. The agent keeps going until the score passes, so "close enough" is a number rather than a judgement call.
 
-[![Replica demo: an agent's clone of the family.co hero looks done but its words rise flat; Replica catches the missing 3D tilt, scores round 1 at 77.8, and round 2 passes](.github/assets/demo-family.gif)](.github/assets/demo-family.mp4)
+[![Replica demo: an agent's clone of the family.co hero looks done but its words rise flat; Replica measures the missing 3D tilt, scores round 1 at 74.3, and round 2 passes](.github/assets/demo-family.gif)](.github/assets/demo-family.mp4)
 
 <sub>25 seconds. The reference is the animated hero of [family.co](https://family.co), shown to demonstrate. Its headline font is licensed, so the clone uses Inter and runs at level `structure`. The illustrations and their motion are family.co's own, recorded from the site and reused for this demo. Every score, screenshot and animation frame comes from real Replica runs; findings are trimmed to fit. [Watch with sound (MP4)](.github/assets/demo-family.mp4).</sub>
 
@@ -25,14 +25,14 @@ Replica gives the agent what a careful frontend engineer would gather:
 | **layout** | Every visible element in the reference is paired with its counterpart in your build, regardless of markup. Each box is checked within a tolerance of a few pixels. |
 | **style** | Computed font family, size, weight, line-height, letter-spacing, colours, backgrounds, borders, radii, shadows, opacity and filters, pair by pair. |
 | **pixels** | A perceptual (YIQ) diff that tolerates anti-aliasing, with hotspots tied back to the elements under them. |
-| **motion** | Every moving element is broken into segments: when it starts, how long it lasts, how far it goes, and the curve's shape (named easing, fitted cubic-bezier, or spring stiffness and damping). |
+| **motion** | Every moving element is broken into segments: when it starts, how long it lasts, how far it goes, and the curve's shape (named easing, fitted cubic-bezier, or spring stiffness and damping). Position, size, opacity, colour, rotation and 3D tilt (`rotateX`/`rotateY`, with the `perspective` it happens under) are each measured, not guessed from how big the element looks. |
 
 ### Built to be fair to your code
 
 - **Markup-agnostic.** `<a><span>Go</span></a>` equals `<a>Go</a>`. A painted wrapper equals an element that paints itself. An inset `box-shadow` ring equals a `border`. A white background on a white page counts as nothing. Your clone can use any framework, class names or component structure.
 - **Nested motion counted once.** When a card springs in, everything inside it moves too. That is one finding on the card ("12 elements inside move with it… fix it here and they follow"), not twelve. A child's own motion (a stagger, a pop, a spin) is still checked on its own.
 - **Placeholders don't count against you.** Mark a stand-in for an asset you can't reuse with `data-replica="placeholder"`. Its box is still checked; its pixels are left out of the pixel score and listed in the report. Text painted over it still counts.
-- **Technique-agnostic motion.** A CSS `@keyframes` reference and a Web Animations API or Framer Motion clone with the same timing score 100.
+- **Technique-agnostic motion.** A CSS `@keyframes` reference and a Web Animations API or Framer Motion clone with the same timing score 100. A tilt is read from the composed transform of every ancestor, so tilting an unpainted wrapper counts for the text inside it.
 - **Deterministic.** Pages run on a virtual clock with frozen CSS timelines, a seeded `Math.random`, and fixed time, locale and DPR. Stills are shot from the viewport, not a full-page resize that makes some sites re-lay out. Capturing a live, animated production site twice gives a 100/100 match, so every difference is real.
 
 ## Install
@@ -67,7 +67,7 @@ The skill makes the agent:
 1. **Scope**: work out the target, destination, level and trigger.
 2. **Capture** the reference into `.replica/<name>/ref/`: `blueprint.md`, screenshots per viewport, motion frames and a filmstrip.
 3. **Build** from measurements, in your existing stack.
-4. **Compare, fix, repeat**: each round writes `report.md`, `issues.json` and comparison sheets. The agent fixes the highest-value findings first and stops when the score passes, or after 8 rounds with an honest account of what's left.
+4. **Compare, fix, repeat**: each round writes `report.md`, `issues.json`, comparison sheets and an interactive `report.html` for you. The agent fixes the highest-value findings first and stops when the score passes, or after 8 rounds with an honest account of what's left.
 
 ### Levels
 
@@ -83,19 +83,27 @@ Round 1 of the family.co demo, at level `structure` (findings trimmed):
 
 ```
 # Replica · round 1 · level `structure`
-**Score 77.8 — NOT YET ✗**
-| layout 99.8 ✓ | style 89.3 info | pixels 76.1 info | motion 55.9 ✗ |
+**Score 74.3 — NOT YET ✗**
+| layout 99.8 ✓ | style 88.2 info | pixels 67.3 info | motion 48.7 ✗ |
 
 ## Fix next (highest gain first)
-1. motion · span "favorite" — height: reference goes 50.4 → 74.8 from 333ms over 803ms
-   (≈ cubic-bezier(0.15, 1.21, 0.12, 0.99) (nearest named: out-expo)); yours doesn't … (+12.1 motion)
-2. motion · span "crypto" — height: reference goes 43.8 → 74.8 from 600ms over 803ms … (+11.4 motion)
+1. motion · span "favorite" — height: reference goes 50.4 → 74.8 from 333ms over 803ms … yours doesn't;
+   rotateX: reference goes -45° → 0° from 347ms over 853ms (out-expo (cubic-bezier(0.16, 1, 0.3, 1))); yours doesn't (+14.1 motion)
+2. motion · span "crypto" — rotateX: reference goes -45° → 0° from 610ms over 854ms … yours doesn't (+13.2 motion)
 5. layout · p "Explore Ethereum with the best wallet for iOS. …" — 9px too far right, 18px too narrow. (+0.2 layout)
-6. style · h1 "Your favorite crypto wallet." — font-family Family (yours Inter). Same on 4 more … (+8.8 style)
-7. style · a "Download on iOS" — font-weight 500 (yours 400). Same on 1 more: a "Watch the Video". (+1.9 style)
+7. style · h1 "Your favorite crypto wallet." — font-family Family (yours Inter) · perspective 600px (yours none). (+3.8 style)
+8. style · a "Download on iOS" — font-weight 500 (yours 400). Same on 1 more: a "Watch the Video". (+1.9 style)
 ```
 
-Each round also writes comparison sheets: the reference, yours and the diff, with numbered hotspots.
+Each round also writes `report.html`, one self-contained page to open in a browser. Drag a line across the reference and yours, or switch to onion skin, the diff mask or side by side. Click a finding to outline both boxes on the page.
+
+![report.html for round 1: score and axes, the reference and the clone under a swipe line, findings ranked by gain](.github/assets/family-report.png)
+
+Below that, both captures play frame by frame at full, half or quarter speed, over a graph of how many pixels differ per frame. The curves behind each motion finding are rebuilt from the measured segments, the reference against yours:
+
+![The motion player and the measured curves for span "favorite": the reference tilts from -45° to 0° while the clone stays flat](.github/assets/family-report-curves.png)
+
+The same round as comparison sheets: the reference, yours and the diff, with numbered hotspots.
 
 ![family.co reference, the clone and the diff side by side, with numbered hotspots](.github/assets/family-sheet.png)
 
@@ -132,10 +140,11 @@ node skills/replica/scripts/replica.mjs compare .replica/hero/ref http://localho
 cd skills/replica/scripts && npm install && npm test
 ```
 
-The self-test captures three fixture pages and compares clones against them.
+The self-test captures four fixture pages and compares clones against them.
 
 - **A hero section.** The reference itself must score exactly 100. A clone with different markup and JS-driven animations must pass `faithful`. A clone with five planted bugs must fail, and the report must name every one.
 - **An animated deploy card.** It has a spring, staggered rows, popping dots, a 360° spin, a growing bar and a colour change. The blueprint must read each one back exactly as authored (the spring's stiffness to within a few percent). A clone rebuilt from the report must pass. A clone with generic easing must fail, with the spring reported once and the missing spin named.
+- **A headline whose words tilt in 3D.** The blueprint must read each word's `rotateX -45° → 0°` and the `perspective` it runs under. A clone whose words only rise must fail, naming both; its `report.html` must carry the reference's tilt curve against the clone's flat one. A clone that tilts an unpainted wrapper with the Web Animations API must pass.
 - **A section under a header that compacts on resize.** A clone with a placeholder where the artwork was must score just under 100 on pixels: the still fires no resize, the placeholder is left out, and a caption chip painted over it still counts.
 
 ## Acknowledgements

@@ -43,6 +43,7 @@ Elements that are invisible (opacity ≈ 0 or `visibility: hidden`) and plain wr
 | `grid cols[421.3px 421.3px 421.3px] gap 24` | resolved grid tracks. Equal tracks usually mean `repeat(3, 1fr)`. |
 | `fixed` / `sticky` / `absolute` | position, when it is not static or relative |
 | `seen at opacity 0.6` | how opaque it looks after ancestors' opacity is applied |
+| `perspective 600px` | the element's own `perspective`, which 3D-turned children are seen through |
 | `#4` | node id, for looking it up in `blueprint.json` |
 
 Indentation follows the visual nesting of recorded nodes, not raw DOM depth.
@@ -62,7 +63,8 @@ For each extra viewport, this lists only what changed against the primary one: l
 ```
 
 - **start**: ms after the action. Starts and durations are fitted below frame precision.
-- **change**: `y +24px → rest` means the element starts 24px below its final place, so animate from `translateY(24px)` to none. Width or height changes `(×0.97 of final)` usually mean `scale(0.97)`. `opacity`, `rotate`, `text color` and `background` are given as from → to.
+- **change**: `y +24px → rest` means the element starts 24px below its final place, so animate from `translateY(24px)` to none. Width or height changes `(×0.97 of final)` usually mean `scale(0.97)`, unless the same row also has a `rotateX`/`rotateY` change: then they are the tilt seen in perspective, and you should not scale. `opacity`, `rotate`, `text color` and `background` are given as from → to.
+- **3D turns**: `rotateX -45° → 0° (under perspective 600px on h1)` is the element's orientation as seen on screen, composed from every transform above it, so it reads the same whether the tilt sits on the element or on a wrapper. Put `perspective` on the element named, and `rotateX`/`rotateY` in the keyframes.
 - **duration**: a trailing `+` means it was still moving when the recording ended (a loop, or a recording that was too short).
 - **easing**: either a named curve with its exact cubic-bezier, `≈ cubic-bezier(…)` for a custom fit, a spring (overshoot %, stiffness, damping, mass 1), or a velocity for continuous motion.
 - Children that only move because their parent moves are left out. Animate the parent.
@@ -72,6 +74,6 @@ For each extra viewport, this lists only what changed against the primary one: l
 ## blueprint.json fields
 
 `nodes[]`: `id`, `p` (parent id), `k` (kind), `tag`, `cls`, `text`, `src`, `alt`, `path`, `box` `[x,y,w,h]`, `svg` (inline markup for SVGs under 4 KB), and `s` (style):
-`ff` font-family · `fs` size · `fw` weight · `lh` line-height · `ls` letter-spacing · `c` colour · `tt` text-transform · `fst` font-style · `td` text-decoration · `ta` text-align · `bg` · `bgi` · `r` radius · `bw`/`bc` border width/colour · `sh` shadow · `o` own opacity · `eo` seen opacity · `fl` filter · `bf` backdrop-filter · `pos` · `lay` · `pad`.
+`ff` font-family · `fs` size · `fw` weight · `lh` line-height · `ls` letter-spacing · `c` colour · `tt` text-transform · `fst` font-style · `td` text-decoration · `ta` text-align · `bg` · `bgi` · `r` radius · `bw`/`bc` border width/colour · `sh` shadow · `o` own opacity · `eo` seen opacity · `fl` filter · `bf` backdrop-filter · `pe` perspective · `pos` · `lay` · `pad`.
 
 Other keys: `vars` holds every `:root` custom property with its value, `fonts` holds `@font-face` rules, loaded faces and font stylesheets, and `declared` holds the declared animations.

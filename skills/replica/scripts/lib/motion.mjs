@@ -3,9 +3,10 @@
 
 // Channels sampled per element, and the smallest change that counts as movement. Captures run on a
 // virtual clock, so there is no noise to filter: any change in the rounded values is real.
-export const CHANNELS = ['x', 'y', 'w', 'h', 'o', 'r', 'c', 'bg'];
-const EPS = { x: 0.0005, y: 0.0005, w: 0.0005, h: 0.0005, o: 0.00005, r: 0.05, c: 0.5, bg: 0.5 };
-export const CH_NAME = { x: 'x', y: 'y', w: 'width', h: 'height', o: 'opacity', r: 'rotate', c: 'text color', bg: 'background' };
+export const CHANNELS = ['x', 'y', 'w', 'h', 'o', 'r', 'rx', 'ry', 'c', 'bg'];
+const EPS = { x: 0.0005, y: 0.0005, w: 0.0005, h: 0.0005, o: 0.00005, r: 0.05, rx: 0.005, ry: 0.005, c: 0.5, bg: 0.5 };
+export const CH_NAME = { x: 'x', y: 'y', w: 'width', h: 'height', o: 'opacity', r: 'rotate', rx: 'rotateX', ry: 'rotateY', c: 'text color', bg: 'background' };
+export const TURNS = new Set(['r', 'rx', 'ry']);
 
 // Named curves (CSS keywords plus the common Penner fits) used to name a measured curve.
 export const EASINGS = {
@@ -187,14 +188,14 @@ function unwrap(deg) {
   return deg.map((d, k) => (k ? (acc += d - deg[k - 1] - 360 * Math.round((d - deg[k - 1]) / 360)) : acc));
 }
 
-// frames: [{ t, rows: [[id, x, y, w, h, o, r, color, bg], …] }] → { id: { segs, box } } for things that move.
+// frames: [{ t, rows: [[id, x, y, w, h, o, r, color, bg, rx, ry], …] }] → { id: { segs, box } } for things that move.
 export function tracksOf(frames) {
   const times = frames.map((f) => f.t);
   const by = new Map();
   frames.forEach((f, k) => {
-    for (const [id, x, y, w, h, o, r, c, bg] of f.rows) {
+    for (const [id, x, y, w, h, o, r, c, bg, rx = 0, ry = 0] of f.rows) {
       if (!by.has(id)) by.set(id, []);
-      by.get(id)[k] = { x, y, w, h, o, r, c, bg };
+      by.get(id)[k] = { x, y, w, h, o, r, c, bg, rx, ry };
     }
   });
   const out = {};
@@ -206,7 +207,7 @@ export function tracksOf(frames) {
     const segs = [];
     for (const ch of CHANNELS) {
       const raw = full.map((s) => s[ch]);
-      const v = ch === 'c' || ch === 'bg' ? raw.map((c) => colorDist(c, raw[0])) : ch === 'r' ? unwrap(raw) : raw;
+      const v = ch === 'c' || ch === 'bg' ? raw.map((c) => colorDist(c, raw[0])) : TURNS.has(ch) ? unwrap(raw) : raw;
       segs.push(...segmentsOf(times, v, ch, ch === 'c' || ch === 'bg' ? raw : null));
     }
     if (!segs.length) continue;
@@ -299,6 +300,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const grey = (i) => `#${Math.round(255 * f(Math.min(1, i / 18))).toString(16).padStart(2, '0').repeat(3)}`;
   const bg = tracksOf(times.map((t, i) => ({ t, rows: [[1, 0, 0, 10, 10, 1, 0, '#000000', grey(i)]] })))[1].segs[0];
   assert.ok(bg.ch === 'bg' && bg.from === '#000000' && bg.to === '#ffffff', JSON.stringify(bg));
+  // A 3D tilt is its own channel: rotateX -45° → 0°, on its own curve.
+  const tl = tracksOf(times.map((t, i) => ({ t, rows: [[1, 0, 0, 10, 10, 1, 0, '#000000', null, -45 * (1 - f(Math.min(1, i / 18))), 0]] })))[1].segs;
+  assert.ok(tl.length === 1 && tl[0].ch === 'rx' && tl[0].from === -45 && tl[0].to === 0 && tl[0].ease.name === 'out-cubic', JSON.stringify(tl));
   // A spring (stiffness 260, damping 16) sampled at 30 fps comes back within 10% of both.
   const z = 16 / (2 * Math.sqrt(260)), wn = Math.sqrt(260), wd = wn * Math.sqrt(1 - z * z);
   const sp = (s) => 1 - Math.exp(-z * wn * s) * (Math.cos(wd * s) + ((z * wn) / wd) * Math.sin(wd * s));

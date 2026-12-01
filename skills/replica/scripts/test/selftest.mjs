@@ -6,6 +6,9 @@
 //   motion-clone-good.html → rebuilt from the report's numbers: must pass
 //   motion-clone-bad.html  → generic easing, no spin, no pops: must fail on motion, with the card's spring
 //                            reported once for everything inside it and the missing spin named
+// and a headline whose words tilt in 3D (rotateX under perspective):
+//   tilt-clone-flat.html → same rise, no tilt: must fail, naming the missing rotateX and perspective
+//   tilt-clone-wrap.html → the tilt on an unpainted wrapper via WAAPI: must pass
 // and a section under a header that compacts on resize, against a clone with a placeholder:
 //   resize-clone.html → pixels just under 100: the still fires no resize, the placeholder is left out,
 //   but the caption chip painted over it (dark in the clone) still counts
@@ -77,6 +80,28 @@ try {
   assert.match(mi[0], /section \.card .*yours ease-out.*12 elements inside move with it/, 'the spring is one finding, on the card');
   assert.ok(mi.some((t) => /span \.spin .*rotate 0° → 360°.*nothing matching moves in yours/.test(t)), 'missing spin named');
   assert.equal(mi.filter((t) => /^\*\*motion\*\* · li .*stiffness 258/.test(t)).length, 0, 'rows do not repeat the card spring');
+
+  // A headline whose words rise and tilt in 3D: the tilt is measured as rotateX, not guessed from height.
+  const tref = join(dir, 'tilt', 'ref');
+  r = run('capture', fixture('tilt-ref.html'), '--out', tref, '--viewports', '900x400', '--motion', '1200');
+  assert.equal(r.code, 0, r.out);
+  const tbp = await readFile(join(tref, 'blueprint.md'), 'utf8');
+  assert.match(tbp, /span "the" .*rotateX -45° → 0° \(under perspective 600px on h1\) \| \d+ \| out-expo/, 'tilt read as rotateX, with its perspective');
+  assert.match(tbp, /h1 heading .*perspective 600px/, 'perspective in the outline');
+  r = run('compare', tref, fixture('tilt-clone-flat.html'));
+  assert.equal(r.code, 1, r.out);
+  const ti = JSON.parse(await readFile(join(dir, 'tilt', 'round-1', 'issues.json'), 'utf8')).map((i) => i.text).join('\n');
+  assert.match(ti, /rotateX: reference goes -45° → 0° .*yours doesn't/, 'missing tilt named');
+  assert.match(ti, /perspective 600px \(yours none\)/, 'missing perspective named');
+  // report.html carries the curves behind that finding: the reference tilts, yours stays flat.
+  const page = await readFile(join(dir, 'tilt', 'round-1', 'report.html'), 'utf8');
+  const data = JSON.parse(/<script id="data" type="application\/json">(.*?)<\/script>/s.exec(page)[1]);
+  const rx = data.motion.plots[0].channels.find((c) => c.ch === 'rotateX');
+  assert.ok(rx && rx.ref[0] === -45 && rx.ref.at(-1) === 0 && rx.yours.every((v) => v === 0), JSON.stringify(rx));
+  assert.equal(data.motion.ref.length, data.motion.ratios.length, 'one diff ratio per frame');
+  await readFile(join(dir, 'tilt', 'round-1', data.views[0].diff)); // the diff overlay exists where the page links it
+  r = run('compare', tref, fixture('tilt-clone-wrap.html'));
+  assert.equal(r.code, 0, r.out); // the tilt on an unpainted wrapper, via WAAPI, counts for the text inside
 
   const rref = join(dir, 'resize', 'ref');
   r = run('capture', fixture('resize-ref.html'), '--out', rref, '--selector', '.box', '--viewports', '800x600', '--motion', '0');

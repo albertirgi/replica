@@ -80,7 +80,7 @@ Notes for each stack (CSS, Tailwind, Framer Motion, GSAP) are in [references/bui
 node <skill>/scripts/replica.mjs compare .replica/<name>/ref <clone url|file> [--selector "<clone root css>"]
 ```
 
-It writes `round-N/` with `report.md`, `issues.json`, `score.json` and `sheets/`. Exit code 0 means pass, 1 means not yet, and 2 means an error.
+It writes `round-N/` with `report.md`, `issues.json`, `score.json`, `sheets/` and `report.html`. Exit code 0 means pass, 1 means not yet, and 2 means an error. `report.html` is for the user: an interactive page with the stills (swipe, onion skin, diff), every finding marked on both sides, and both recordings playing frame by frame next to the measured curves. Point them at it; you work from `report.md` and the sheets.
 
 1. Read `round-N/report.md`: the score table, then **Fix next**. Each item shows how many points fixing it is worth.
 2. Look at `round-N/sheets/*.png`: the reference | yours | diff overview, zoomed hotspots, and the motion strip.
@@ -102,7 +102,7 @@ Level <level> · round <N> · score <overall> — PASS | NOT YET
 layout <n> · style <n> · pixels <n> · motion <n>
 Known differences: <each one, with its reason (licensed font, user's own copy, …)>
 Reference assets reused: <list, or none> · placeholders: <list, or none>
-Evidence: .replica/<name>/round-<N>/report.md and sheets/
+Evidence: .replica/<name>/round-<N>/report.html (open in a browser), report.md and sheets/
 ```
 
 If it did not pass, say so plainly and list the remaining top findings.

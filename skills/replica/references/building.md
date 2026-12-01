@@ -39,6 +39,8 @@ transition={{ type: 'spring', stiffness: 940, damping: 36.8, mass: 1 }}
 
 Stagger: `transition={{ staggerChildren: 0.12 }}` on the parent, when the timeline's starts step by 120ms.
 
+3D: `rotateX -45° → 0° (under perspective 600px on h1)` becomes `style={{ perspective: 600 }}` on the h1 and `initial={{ y: '100%', rotateX: -45, opacity: 0 }}` on each word.
+
 ## GSAP
 
 GSAP's power eases are Penner curves: `power1` = quad, `power2` = cubic, `power3` = quart, `power4` = quint.

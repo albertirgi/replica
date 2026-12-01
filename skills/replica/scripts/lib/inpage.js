@@ -128,6 +128,35 @@
     return v;
   }
 
+  // Orientation in 3D as a visitor sees it: the linear part of every transform from the element up to
+  // the document, composed, then read back as rotateX / rotateY. Markup-agnostic: a tilt on an unpainted
+  // wrapper tilts the text inside it. 3×3 row-major, column vectors (DOMMatrix mIJ is row J, column I).
+  const ID3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  const mul3 = (a, b) => [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c]));
+  function linear(el, memo) {
+    if (!el || el.nodeType !== 1) return ID3;
+    let L = memo.get(el);
+    if (!L) {
+      const t = getComputedStyle(el).transform;
+      const up = linear(parentOf(el), memo);
+      const m = t === 'none' ? null : new DOMMatrixReadOnly(t);
+      L = m ? mul3(up, [m.m11, m.m21, m.m31, m.m12, m.m22, m.m32, m.m13, m.m23, m.m33]) : up;
+      memo.set(el, L);
+    }
+    return L;
+  }
+  // Z·Y·X Euler angles. Of the two equivalent readings, keep the one with the smaller X and Z turns,
+  // so a card flipping past 90° on Y reads 0 → 180 instead of jumping.
+  // ponytail: a non-uniform scale combined with a tilt skews the angle; normalise the axes if that bites.
+  function tilt(L) {
+    let x = Math.atan2(L[7], L[8]), y = Math.atan2(-L[6], Math.hypot(L[7], L[8]));
+    if (Math.abs(x) > Math.PI / 2 && Math.abs(Math.atan2(L[3], L[0])) > Math.PI / 2) {
+      x -= Math.PI * Math.sign(x);
+      y = Math.PI * (Math.sign(y) || 1) - y;
+    }
+    return [round((x * 180) / Math.PI, 2) + 0, round((y * 180) / Math.PI, 2) + 0]; // + 0 turns -0 into 0
+  }
+
   // [x, y, w, h] relative to the root box; null when the element has no size (or, with clip, lies outside the root).
   // min: the smallest size that counts as there. Motion samples pass 0, so a bar growing from width 0
   // or a dot popping from scale(0) is measured from its first frame.
@@ -194,6 +223,7 @@
     if (+cs.opacity < 1) s.o = round(+cs.opacity, 2);
     if (cs.filter !== 'none') s.fl = cs.filter;
     if (cs.backdropFilter !== 'none') s.bf = cs.backdropFilter;
+    if (cs.perspective !== 'none') s.pe = cs.perspective;
     if (/fixed|sticky|absolute/.test(cs.position)) s.pos = cs.position;
     if (/flex|grid/.test(cs.display)) s.lay = layoutOf(cs);
     const pad = SIDES.map((d) => px(cs[`padding${d}`]));
@@ -269,10 +299,11 @@
     return { box: origin, scroll: [scrollX, scrollY], viewport: [innerWidth, innerHeight] };
   }
 
-  // One motion frame: [id, x, y, w, h, opacity, rotation°, color, background] per visible thing.
+  // One motion frame: [id, x, y, w, h, opacity, rotation°, color, background, rotateX°, rotateY°] per visible thing.
   function sample() {
     const rows = [];
     const memo = new Map();
+    const lin = new Map();
     const root = rootOf(rootSel);
     // With a selector, what's inside is measured against the root where it is now, and the root's own
     // movement is one row: a header changing height above the component shifts it once, not every child.
@@ -280,7 +311,7 @@
     if (rootSel) {
       at = boxOf(root);
       const cs = getComputedStyle(root);
-      rows.push([idOf(root), round(at.x - origin.x, 3), round(at.y - origin.y, 3), at.w, at.h, round(opacity(root, memo), 4), 0, hex(cs.color), fill(root, cs)]);
+      rows.push([idOf(root), round(at.x - origin.x, 3), round(at.y - origin.y, 3), at.w, at.h, round(opacity(root, memo), 4), 0, hex(cs.color), fill(root, cs), ...tilt(linear(root, lin))]);
     }
     walk(root, (el, cs) => {
       if (rootSel && el === root) return;
@@ -297,17 +328,26 @@
         b = [round(cx - (W * f) / 2, 3), round(cy - (H * f) / 2, 3), round(W * f, 3), round(H * f, 3)];
       }
       const o = cs.visibility === 'hidden' ? 0 : opacity(el, memo);
-      rows.push([idOf(el), ...b, round(o, 4), round((rot * 180) / Math.PI), hex(cs.color), fill(el, cs)]);
+      rows.push([idOf(el), ...b, round(o, 4), round((rot * 180) / Math.PI), hex(cs.color), fill(el, cs), ...tilt(linear(el, lin))]);
       return k !== 'media';
     });
     return { t: round(performance.now() - t0), rows };
+  }
+
+  // The perspective a 3D turn is seen through: the nearest ancestor's `perspective`, with its label.
+  function perspectiveOf(el) {
+    for (let p = el && parentOf(el); p && p.nodeType === 1; p = parentOf(p)) {
+      const v = getComputedStyle(p).perspective;
+      if (v !== 'none') return { pe: v, peOn: p.localName };
+    }
+    return {};
   }
 
   function describeIds(list) {
     return list.map((id) => {
       const el = els[id];
       const k = (el && kindOf(el, getComputedStyle(el))) || 'box';
-      return { id, k: k === 'layout' ? 'box' : k, ...(el ? ident(el, k) : { tag: '?' }) };
+      return { id, k: k === 'layout' ? 'box' : k, ...(el ? { ...ident(el, k), ...perspectiveOf(el) } : { tag: '?' }) };
     });
   }
 

@@ -1,5 +1,5 @@
 // Markdown for the agent: blueprint.md (what to build) and report.md (what to fix next).
-import { CH_NAME, describeEase } from './motion.mjs';
+import { CH_NAME, TURNS, describeEase } from './motion.mjs';
 import { PROP_NAME } from './match.mjs';
 
 const trunc = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
@@ -37,6 +37,7 @@ function styleLine(n) {
   if (s.eo !== undefined) out.push(`seen at opacity ${s.eo}`);
   if (s.fl) out.push(`filter ${s.fl}`);
   if (s.bf) out.push(`backdrop-filter ${s.bf}`);
+  if (s.pe) out.push(`perspective ${s.pe}`);
   if (n.svg) out.push(`inline svg in blueprint.json (#${n.id})`);
   return out.filter(Boolean).join(' · ');
 }
@@ -113,7 +114,7 @@ export function change(seg) {
     const d = Math.round((seg.from - seg.to) * 10) / 10;
     return `${name} ${d > 0 ? '+' : ''}${d}px → rest`;
   }
-  if (seg.ch === 'r') return `rotate ${seg.from}° → ${seg.to}°`;
+  if (TURNS.has(seg.ch)) return `${name} ${seg.from}° → ${seg.to}°`;
   if (seg.ch === 'w' || seg.ch === 'h') return `${name} ${seg.from} → ${seg.to}px${seg.from && seg.to ? ` (×${(seg.from / seg.to).toFixed(2)} of final)` : ''}`;
   return `${name} ${seg.from} → ${seg.to}`;
 }
@@ -132,7 +133,7 @@ function timeline(motion) {
   return [
     '| start ms | element | change | duration ms | easing |',
     '|---|---|---|---|---|',
-    ...rows.slice(0, 80).map(({ t, segs }) => `| ${segs[0].start} | ${label(t)} ${at(t.box)} | ${segs.map(change).join(', ')} | ${segs[0].dur}${segs[0].open ? '+' : ''} | ${describeEase(segs.find((s) => s.ease || s.spring) || segs[0])} |`),
+    ...rows.slice(0, 80).map(({ t, segs }) => `| ${segs[0].start} | ${label(t)} ${at(t.box)} | ${segs.map(change).join(', ')}${t.pe && segs.some((s) => s.ch === 'rx' || s.ch === 'ry') ? ` (under perspective ${t.pe} on ${t.peOn})` : ''} | ${segs[0].dur}${segs[0].open ? '+' : ''} | ${describeEase(segs.find((s) => s.ease || s.spring) || segs[0])} |`),
     ...(rows.length > 80 ? [`\n… ${rows.length - 80} more rows in motion/motion.json`] : []),
   ].join('\n');
 }

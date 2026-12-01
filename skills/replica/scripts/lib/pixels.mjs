@@ -183,7 +183,7 @@ function lab() {
 
     // Full comparison of two stills: score inputs, hotspots, an overview sheet (cut into bands for
     // tall pages) and a zoomed sheet per hotspot.
-    async compare(refKey, cloneKey, { title = '', hot = 6, zooms = 4, skip = [] } = {}) {
+    async compare(refKey, cloneKey, { title = '', hot = 6, zooms = 4, skip = [], overlay = false } = {}) {
       const ref = images.get(refKey), clone = images.get(cloneKey);
       const d = diff(ref, clone, skip);
       const spots = hotspots(d, hot);
@@ -199,7 +199,16 @@ function lab() {
         const z = Math.max(0.25, Math.min(3, 560 / r[2], 420 / r[3]));
         zoomed.push(await sheet(ref, clone, d, r, z, `hotspot ${i + 1}`, [h]));
       }
-      return { size: [d.w, d.h], refSize: [ref.width, ref.height], cloneSize: [clone.width, clone.height], count: d.count, ratio: d.count / Math.max(1, d.area), hotspots: spots, sheets, zooms: zoomed };
+      // The mask at full size on transparent: red where pixels differ, orange where only one side has any.
+      let mask = null;
+      if (overlay) {
+        const [mc, mx] = canvas(d.w, d.h);
+        const img = mx.createImageData(d.w, d.h);
+        for (let i = 0; i < d.mask.length; i++) if (d.mask[i]) img.data.set(d.mask[i] === 1 ? [...RED, 255] : [255, 138, 0, 140], i * 4);
+        mx.putImageData(img, 0, 0);
+        mask = await png(mc);
+      }
+      return { size: [d.w, d.h], refSize: [ref.width, ref.height], cloneSize: [clone.width, clone.height], count: d.count, ratio: d.count / Math.max(1, d.area), hotspots: spots, sheets, zooms: zoomed, overlay: mask };
     },
 
     ratio(refKey, cloneKey) {
